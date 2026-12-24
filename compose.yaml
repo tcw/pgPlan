@@ -1,0 +1,54 @@
+# Builds pg4sight and starts it with the Postgres that makes its query plans:
+#
+#   docker compose up --build
+#
+# Then open http://localhost:7432.
+name: pg4sight
+
+services:
+  postgres:
+    image: postgres:18
+    # For pg4sight alone, and not reachable from outside: it is emptied at every
+    # start and set up for planning, not for keeping data safe.
+    environment:
+      POSTGRES_PASSWORD: pg4sight
+      POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
+    command:
+      - postgres
+      - -cautovacuum=off # it would try to read the pretend tables
+      - -cfsync=off
+      - -cjit=off
+      - -cmax_connections=20
+      - -cmax_locks_per_transaction=1024
+      - -cshared_buffers=32MB
+      - -cmax_wal_size=256MB
+      - -cclient_connection_check_interval=1s
+    volumes:
+      - planning:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=postgres]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  pg4sight:
+    build: .
+    image: pg4sight
+    depends_on:
+      postgres:
+        condition: service_healthy
+        restart: true
+    command:
+      - -no-browser
+      - -listen=0.0.0.0
+      - -server=postgres://postgres:pg4sight@postgres:5432/postgres?sslmode=disable
+      - -localhost=host.docker.internal
+    ports:
+      - 127.0.0.1:${PORT:-7432}:7432 # this computer only
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - planning:/var/lib/postgresql
+
+volumes:
+  planning:
