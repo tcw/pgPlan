@@ -15,7 +15,7 @@ type noTables struct{}
 func (noTables) Load(context.Context, string) (planner.Loaded, error) { return planner.Loaded{}, nil }
 
 func TestWhoMayAsk(t *testing.T) {
-	h, err := New("test", noTables{}, design.NewService(nil))
+	h, err := New("test", "localhost", noTables{}, design.NewService(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +43,20 @@ func TestWhoMayAsk(t *testing.T) {
 		}
 		if strings.Contains(w.Body.String(), "secret") {
 			t.Errorf("%s: the answer shows the password", tt.name)
+		}
+	}
+}
+
+func TestReach(t *testing.T) {
+	for _, c := range []struct{ local, host, want string }{
+		{"localhost", "localhost", "localhost"},
+		{"localhost", "127.0.0.1", "127.0.0.1"},
+		{"host.docker.internal", "localhost", "host.docker.internal"},
+		{"host.docker.internal", "::1", "host.docker.internal"},
+		{"host.docker.internal", "db.example", "db.example"},
+	} {
+		if got := (server{local: c.local}).reach(c.host); got != c.want {
+			t.Errorf("with %s, %s is reached at %s, want %s", c.local, c.host, got, c.want)
 		}
 	}
 }

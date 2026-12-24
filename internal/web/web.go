@@ -33,18 +33,20 @@ const maxBody = 64 << 20 // a schema dump may carry rows, which are skipped
 
 type server struct {
 	name    string
+	local   string
 	loader  Loader
 	designs *design.Service
 }
 
 // New returns the handler for the whole program. name is what the program
-// calls itself on screen.
-func New(name string, l Loader, d *design.Service) (http.Handler, error) {
+// calls itself on screen. local is where this computer's own databases are
+// found: "localhost", except in a container.
+func New(name, local string, l Loader, d *design.Service) (http.Handler, error) {
 	files, err := fs.Sub(static, "static")
 	if err != nil {
 		return nil, err
 	}
-	s := server{name: name, loader: l, designs: d}
+	s := server{name: name, local: local, loader: l, designs: d}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(files))
 	mux.HandleFunc("GET /api/name", func(w http.ResponseWriter, r *http.Request) { reply(w, map[string]string{"name": s.name}) })
@@ -133,9 +135,14 @@ func (s server) connect(ctx context.Context, q connectRequest) (design.Design, e
 	c.RuntimeParams["application_name"] = s.name
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	typed := c.Host
+	c.Host = s.reach(c.Host)
+	for _, f := range c.Fallbacks {
+		f.Host = s.reach(f.Host)
+	}
 	conn, err := pgx.ConnectConfig(ctx, c)
 	if err != nil {
-		return design.Design{}, problem("No connection to " + c.Host + ". " + reason(err))
+		return design.Design{}, problem("No connection to " + typed + ". " + reason(err))
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
 	read, err := schema.Read(ctx, conn)
@@ -146,6 +153,16 @@ func (s server) connect(ctx context.Context, q connectRequest) (design.Design, e
 		return design.Design{}, problem("There are no tables in " + c.Database + " that this user can see.")
 	}
 	return design.New(c.Database, schema.Script(read), read, nil), nil
+}
+
+// reach says where to find a host that a person typed.
+func (s server) reach(host string) string {
+	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+		if s.local != "localhost" {
+			return s.local
+		}
+	}
+	return host
 }
 
 // reason keeps the useful end of a connection error, without the address.

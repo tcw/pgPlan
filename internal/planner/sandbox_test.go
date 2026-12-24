@@ -311,3 +311,55 @@ select sku, sum(quantity) from order_items group by sku order by 2 desc limit 20
 		}
 	}
 }
+
+func TestConnectToAnotherPostgres(t *testing.T) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	own, err := Start(ctx, Config{CacheDir: filepath.Join(cache, "pgplan"), Log: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	address := fmt.Sprintf("postgres://%s:%s@localhost:%d/postgres?sslmode=disable", admin, own.server.Password, own.server.Port)
+	m := model(load(t, shop), big)
+	for range 2 { // the second time finds what the first one left
+		s, err := Connect(ctx, address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := s.Plan(ctx, m, []Query{{"select * from orders where id = 7", ""}}, 0)
+		s.Close()
+		if err != nil || r.Answers[0].Problem != "" {
+			t.Fatalf("got %v, %+v", err, r)
+		}
+	}
+
+	s, err := Connect(ctx, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	conn, err := own.connect(ctx, admin, "postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "select pg_terminate_backend(pid) from pg_stat_activity where pid <> pg_backend_pid() and backend_type = 'client backend'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Load(ctx, shop); err != nil {
+		t.Errorf("it did not connect again: %v", err)
+	}
+	if _, err := conn.Exec(ctx, "create database customers"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Connect(ctx, address); err == nil || !strings.Contains(err.Error(), "customers") {
+		if err == nil {
+			s.Close()
+		}
+		t.Errorf("a Postgres with someone's database in it was accepted: %v", err)
+	}
+}

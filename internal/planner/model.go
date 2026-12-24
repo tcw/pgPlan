@@ -59,6 +59,9 @@ func hash(v any) [32]byte {
 
 // apply makes the sandbox hold m. The caller holds the lock.
 func (s *Sandbox) apply(ctx context.Context, m Model) error {
+	if err := s.wake(ctx); err != nil {
+		return err
+	}
 	type shape struct {
 		Extensions []string
 		Enums      []schema.Enum
@@ -93,7 +96,7 @@ func (s *Sandbox) rebuild(ctx context.Context, m Model) error {
 		s.planner = nil
 	}
 	s.admin.Close(ctx)
-	root, err := s.connect(ctx, admin, "postgres")
+	root, err := s.connect(ctx, s.server.User, "postgres")
 	if err != nil {
 		return err
 	}
@@ -105,7 +108,7 @@ func (s *Sandbox) rebuild(ctx context.Context, m Model) error {
 	if err != nil {
 		return fmt.Errorf("make room for the design: %w", err)
 	}
-	if s.admin, err = s.connect(ctx, admin, planDB); err != nil {
+	if s.admin, err = s.connect(ctx, s.server.User, planDB); err != nil {
 		return err
 	}
 	if s.planner, err = s.connect(ctx, designer, planDB); err != nil {

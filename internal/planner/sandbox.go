@@ -35,11 +35,10 @@ const (
 // Sandbox is the private Postgres. The model it holds is only a cache: it is
 // rebuilt from whatever Model it is asked about.
 type Sandbox struct {
-	server   *embedded.EmbeddedPostgres
-	dir      string
-	data     string
-	port     uint32
-	password string
+	stop     func() error // ends a Postgres that this program started
+	data     string       // the folder with its files
+	server   *pgx.ConnConfig
+	password string // of the designer
 
 	mu      sync.Mutex // one model at a time
 	admin   *pgx.Conn
@@ -47,11 +46,77 @@ type Sandbox struct {
 	applied *applied
 }
 
-// Config says where the sandbox keeps its files.
+// Config says where a sandbox that Start starts keeps its files.
 type Config struct {
 	CacheDir string    // keeps the downloaded Postgres between runs
 	Binaries string    // a Postgres 18 installation to use instead, if set
 	Log      io.Writer // Postgres's own messages
+}
+
+// Connect uses a Postgres 18 that something else started, such as the one in
+// compose.yaml. It must be there for this program alone, and its data folder
+// must be found under the same path here.
+func Connect(ctx context.Context, address string) (*Sandbox, error) {
+	server, err := pgx.ParseConfig(address)
+	if err != nil {
+		return nil, fmt.Errorf("read the address of the planning Postgres: %w", err)
+	}
+	s := &Sandbox{server: server, password: rand.Text(), stop: func() error { return nil }}
+	conn, err := s.connect(ctx, server.User, "postgres")
+	if err != nil {
+		return nil, fmt.Errorf("connect to the planning Postgres: %w", err)
+	}
+	err = s.claim(ctx, conn)
+	conn.Close(ctx)
+	if err == nil {
+		err = s.prepare(ctx)
+	}
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// claim checks that a Postgres is safe to use as the sandbox, and removes
+// what an earlier run left in it.
+func (s *Sandbox) claim(ctx context.Context, conn *pgx.Conn) error {
+	var version int
+	var others []string
+	err := conn.QueryRow(ctx, `select current_setting('server_version_num')::int, current_setting('data_directory'),
+		array(select datname::text from pg_database where not datistemplate and datname not in ('postgres', $1) and datname !~ '^load_[a-z2-7]{26}$')`,
+		planDB).Scan(&version, &s.data, &others)
+	if err != nil {
+		return fmt.Errorf("look at the planning Postgres: %w", err)
+	}
+	if version/10000 != 18 {
+		return fmt.Errorf("the planning Postgres must be version 18, not %d", version/10000)
+	}
+	if len(others) > 0 {
+		return fmt.Errorf("the planning Postgres holds other databases (%s). Give this program a Postgres of its own", strings.Join(others, ", "))
+	}
+	if _, err := os.Stat(filepath.Join(s.data, "PG_VERSION")); err != nil {
+		return fmt.Errorf("the files of the planning Postgres can't be reached: %w", err)
+	}
+	rows, err := conn.Query(ctx, "select datname::text from pg_database where datname = $1 or datname ~ '^load_[a-z2-7]{26}$'", planDB)
+	if err != nil {
+		return fmt.Errorf("look for leftovers: %w", err)
+	}
+	old, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("look for leftovers: %w", err)
+	}
+	var clean []string
+	for _, name := range old {
+		clean = append(clean, "drop database "+name+" with (force)")
+	}
+	clean = append(clean, "drop role if exists "+designer, "create database "+planDB+" template template0")
+	for _, sql := range clean {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			return fmt.Errorf("clear the planning Postgres: %w", err)
+		}
+	}
+	return nil
 }
 
 // Start downloads Postgres if needed and starts it on a free local port.
@@ -71,8 +136,13 @@ func Start(ctx context.Context, c Config) (*Sandbox, error) {
 	if binaries == "" {
 		binaries = filepath.Join(c.CacheDir, "postgres-"+Version)
 	}
-	s := &Sandbox{dir: dir, data: filepath.Join(dir, "data"), port: port, password: rand.Text()}
-	s.server = embedded.NewDatabase(embedded.DefaultConfig().
+	server, err := pgx.ParseConfig("sslmode=disable")
+	if err != nil {
+		return nil, err
+	}
+	s := &Sandbox{data: filepath.Join(dir, "data"), server: server, password: rand.Text()}
+	server.Host, server.Port, server.User, server.Password = "localhost", uint16(port), admin, s.password
+	postgres := embedded.NewDatabase(embedded.DefaultConfig().
 		Version(Version).Port(port).Username(admin).Password(s.password).Database(planDB).
 		CachePath(c.CacheDir).BinariesPath(binaries).RuntimePath(filepath.Join(dir, "run")).DataPath(s.data).
 		Locale("C").Encoding("UTF8").Logger(c.Log).StartTimeout(time.Minute).
@@ -92,10 +162,11 @@ func Start(ctx context.Context, c Config) (*Sandbox, error) {
 			"log_min_error_statement":          "panic",
 			"client_connection_check_interval": "1s",
 		}))
-	if err := s.server.Start(); err != nil {
+	if err := postgres.Start(); err != nil {
 		os.RemoveAll(dir)
 		return nil, fmt.Errorf("start the local Postgres: %w", err)
 	}
+	s.stop = func() error { return errors.Join(postgres.Stop(), os.RemoveAll(dir)) }
 	if err := s.prepare(ctx); err != nil {
 		s.Close()
 		return nil, err
@@ -113,7 +184,7 @@ func freePort() (uint32, error) {
 }
 
 func (s *Sandbox) prepare(ctx context.Context) error {
-	conn, err := s.connect(ctx, admin, planDB)
+	conn, err := s.connect(ctx, s.server.User, planDB)
 	if err != nil {
 		return fmt.Errorf("connect to the local Postgres: %w", err)
 	}
@@ -131,15 +202,30 @@ func (s *Sandbox) prepare(ctx context.Context) error {
 }
 
 func (s *Sandbox) connect(ctx context.Context, user, database string) (*pgx.Conn, error) {
-	c, err := pgx.ParseConfig("sslmode=disable")
-	if err != nil {
-		return nil, err
+	c := s.server.Copy()
+	c.User, c.Database = user, database
+	if user == designer {
+		c.Password = s.password
 	}
-	c.Host, c.Port, c.User, c.Password, c.Database = "localhost", uint16(s.port), user, s.password, database
 	return pgx.ConnectConfig(ctx, c)
 }
 
-// Close stops Postgres and removes its files.
+// wake connects again if Postgres was restarted. The caller holds the lock.
+func (s *Sandbox) wake(ctx context.Context) error {
+	if s.admin.Ping(ctx) == nil || ctx.Err() != nil {
+		return ctx.Err()
+	}
+	s.applied = nil
+	s.admin.Close(ctx)
+	conn, err := s.connect(ctx, s.server.User, planDB)
+	if err != nil {
+		return fmt.Errorf("reach the planning Postgres: %w", err)
+	}
+	s.admin = conn
+	return nil
+}
+
+// Close leaves Postgres. One that Start started is stopped and its files removed.
 func (s *Sandbox) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -150,7 +236,7 @@ func (s *Sandbox) Close() error {
 			c.Close(ctx)
 		}
 	}
-	return errors.Join(s.server.Stop(), os.RemoveAll(s.dir))
+	return s.stop()
 }
 
 // Loaded is a schema read from an SQL script.
@@ -164,6 +250,9 @@ type Loaded struct {
 func (s *Sandbox) Load(ctx context.Context, script string) (Loaded, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.wake(ctx); err != nil {
+		return Loaded{}, err
+	}
 	name := "load_" + strings.ToLower(rand.Text())
 	if _, err := s.admin.Exec(ctx, "create database "+name+" owner "+designer+" template template0"); err != nil {
 		return Loaded{}, fmt.Errorf("create an empty database: %w", err)

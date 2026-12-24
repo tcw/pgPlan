@@ -33,7 +33,7 @@ The report shows the design today and one to five years ahead.
 
 ## Where the answers come from
 
-Query plans come from a real Postgres 18 that pgPlan runs on your computer. Its tables are empty, but Postgres is told how big they are and how the values are spread.
+Query plans come from a real Postgres 18 that pgPlan runs on your computer. Its tables are empty, but Postgres is told how big they are and how the values are spread. With `compose.yaml` it runs in a container of its own, next to the program.
 
 | Answer | Source | How far to trust it |
 | --- | --- | --- |
