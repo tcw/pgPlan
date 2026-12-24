@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	sandbox, err = Start(context.Background(), Config{CacheDir: filepath.Join(cache, "pgplan"), Log: io.Discard})
+	sandbox, err = Start(context.Background(), Config{CacheDir: filepath.Join(cache, "pg4sight"), Log: io.Discard})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "These tests need a local Postgres, which can't run as root:", err)
 		os.Exit(1)
@@ -108,7 +108,7 @@ func TestLoadUnusualSchema(t *testing.T) {
 		create view v as select 1;
 		insert into logs values (now(), 1);
 		create table broken (x no_such_type);
-		copy logs to program 'touch /tmp/pgplan-must-not-exist';`)
+		copy logs to program 'touch /tmp/pg4sight-must-not-exist';`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ func TestConnectToAnotherPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	own, err := Start(ctx, Config{CacheDir: filepath.Join(cache, "pgplan"), Log: io.Discard})
+	own, err := Start(ctx, Config{CacheDir: filepath.Join(cache, "pg4sight"), Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-// Command pgplan starts the planner and opens it in the browser.
+// Command pg4sight starts the planner and opens it in the browser.
 package main
 
 import (
@@ -25,7 +25,7 @@ import (
 )
 
 // name is what the program calls itself. This is the only place to change it.
-const name = "pgPlan"
+const name = "pg4sight"
 
 func main() {
 	port := flag.Int("port", 7432, "the local port to use")
@@ -113,7 +113,7 @@ func startSandbox(ctx context.Context, o options) (*planner.Sandbox, error) {
 		messages = os.Stderr
 	}
 	fmt.Println("Starting a local Postgres. The first time, it is downloaded.")
-	return planner.Start(ctx, planner.Config{CacheDir: filepath.Join(cache, "pgplan"), Binaries: o.binaries, Log: messages})
+	return planner.Start(ctx, planner.Config{CacheDir: filepath.Join(cache, "pg4sight"), Binaries: o.binaries, Log: messages})
 }
 
 func openBrowser(address string) {

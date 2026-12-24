@@ -1,6 +1,6 @@
 # Specification, first version
 
-pgPlan lets you experiment with a Postgres design before you build it: change sizes, indexes, queries and vacuuming, and see at once what gets faster, slower or locked.
+pg4sight lets you experiment with a Postgres design before you build it: change sizes, indexes, queries and vacuuming, and see at once what gets faster, slower or locked.
 
 ## What it does
 
@@ -13,7 +13,7 @@ pgPlan lets you experiment with a Postgres design before you build it: change si
 
 - All changes are measured against a starting point. You can make the current design the new starting point.
 - Experimenting is not tied to years. Sizes are set directly, per table or for everything at once.
-- pgPlan suggests an index only after testing it on the query in question.
+- pg4sight suggests an index only after testing it on the query in question.
 - The design is kept in the browser between visits, and can be saved to a file and opened again.
 
 ## Indexes and memory, drawn
@@ -33,7 +33,7 @@ The report shows the design today and one to five years ahead.
 
 ## Where the answers come from
 
-Query plans come from a real Postgres 18 that pgPlan runs on your computer. Its tables are empty, but Postgres is told how big they are and how the values are spread. With `compose.yaml` it runs in a container of its own, next to the program.
+Query plans come from a real Postgres 18 that pg4sight runs on your computer. Its tables are empty, but Postgres is told how big they are and how the values are spread. With `compose.yaml` it runs in a container of its own, next to the program.
 
 | Answer | Source | How far to trust it |
 | --- | --- | --- |
@@ -47,10 +47,10 @@ The screens always say when a number is an estimate.
 
 ## Safety
 
-- From a connected database pgPlan reads table definitions, row counts and summary numbers, such as how many different values a column has. It never reads rows or example values.
+- From a connected database pg4sight reads table definitions, row counts and summary numbers, such as how many different values a column has. It never reads rows or example values.
 - The connection is read-only and is closed as soon as the schema is read. The connection address is never saved.
 - Your queries are planned, never run.
-- pgPlan only answers your own computer, and other websites in your browser can't use it.
+- pg4sight only answers your own computer, and other websites in your browser can't use it.
 - SQL you open or type runs in the empty local Postgres, as a user without administrator rights.
 
 ## Left out of the first version

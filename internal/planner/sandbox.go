@@ -124,7 +124,7 @@ func Start(ctx context.Context, c Config) (*Sandbox, error) {
 	if err := os.MkdirAll(c.CacheDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create cache folder: %w", err)
 	}
-	dir, err := os.MkdirTemp("", "pgplan-")
+	dir, err := os.MkdirTemp("", "pg4sight-")
 	if err != nil {
 		return nil, fmt.Errorf("create working folder: %w", err)
 	}

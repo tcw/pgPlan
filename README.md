@@ -1,4 +1,4 @@
-# pgPlan
+# pg4sight
 
 A tool for planning the design of a Postgres database. Change table sizes, indexes, queries and vacuuming, and see at once what gets faster, slower or locked, before you build anything.
 
@@ -20,7 +20,7 @@ Then open http://localhost:7432. This builds the program as `pg4sight` and start
 You need [Go](https://go.dev/dl/) 1.27 or newer.
 
 ```sh
-go run ./cmd/pgplan
+go run ./cmd/pg4sight
 ```
 
 It opens in your browser at http://localhost:7432. The first start downloads Postgres 18 (about 15 MB). After that it works offline. On Linux, run it as an ordinary user, because Postgres refuses to run as root.
@@ -50,7 +50,7 @@ It opens in your browser at http://localhost:7432. The first start downloads Pos
 
 ## Your data
 
-pgPlan reads table definitions, row counts and summary numbers from a connected database, through a read-only connection. It never reads rows or example values, and does not save the address. Your queries are planned, never run. The program only answers your own computer.
+pg4sight reads table definitions, row counts and summary numbers from a connected database, through a read-only connection. It never reads rows or example values, and does not save the address. Your queries are planned, never run. The program only answers your own computer.
 
 ## Work on it
 
@@ -60,7 +60,7 @@ go test ./...
 
 The tests start the same local Postgres, so they can't run as root either. `go test -short ./...` leaves out the one that loads a few million rows to compare plans with real ones.
 
-The [specification](docs/spec.md) says what it does and why. The name is set in one place, `cmd/pgplan/main.go`.
+The [specification](docs/spec.md) says what it does and why. The name is set in one place, `cmd/pg4sight/main.go`.
 
 | Package | What it owns |
 | --- | --- |

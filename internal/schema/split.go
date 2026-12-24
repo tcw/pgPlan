@@ -145,7 +145,7 @@ var (
 )
 
 // ShapesSchema reports whether a statement affects tables, and leftOut names
-// the kind of thing it makes when pgPlan does not support it.
+// the kind of thing it makes when pg4sight does not support it.
 func ShapesSchema(statement string) (yes bool, leftOut string) {
 	s := Bare(statement)
 	if m := left.FindStringSubmatch(s); m != nil {

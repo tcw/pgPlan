@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Schema is everything pgPlan knows about the structure of a database.
+// Schema is everything pg4sight knows about the structure of a database.
 type Schema struct {
 	Extensions []string `json:"extensions,omitempty"`
 	Enums      []Enum   `json:"enums,omitempty"`
